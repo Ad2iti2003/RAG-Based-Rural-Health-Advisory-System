@@ -47,3 +47,27 @@ def test_domain_allowlist():
 def test_chunks_cover_text():
     parts = chunk_text("word " * 1000)
     assert len(parts) > 1 and all(len(p) <= 900 for p in parts)
+
+
+def test_general_fallback_when_docs_do_not_match():
+    r = answer(
+        "what is TB?",
+        CHUNKS,
+        VEC,
+        llm=lambda p, system_instruction=None: "TB is a bacterial infection affecting the lungs [2].",
+        embed=far,
+        min_score=0.5,
+        allow_general=True,
+    )
+    assert r["mode"] == "general"
+    assert r["sources"] == []
+    assert "[2]" not in r["answer"]
+    assert "bacterial infection" in r["answer"]
+
+
+def test_general_fallback_still_blocks_emergency():
+    def boom(*args, **kwargs):
+        raise AssertionError("LLM called on emergency")
+    r = answer("chest pain", CHUNKS, VEC, llm=boom, embed=far, min_score=0.5, allow_general=True)
+    assert r["emergency"] is True
+    assert r["mode"] == "emergency"

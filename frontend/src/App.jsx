@@ -35,6 +35,73 @@ function SendIcon() {
   );
 }
 
+function MicIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="11" rx="3" stroke="currentColor" strokeWidth="2" />
+      <path
+        d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function StopIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <rect x="5" y="5" width="14" height="14" rx="2.5" />
+    </svg>
+  );
+}
+
+function SpeakerIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4 9v6h4l5 4V5L8 9H4z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function cleanTextForSpeech(text) {
+  return text
+    .replace(/\[\d+\]/g, "")
+    .replace(/[*_`#]+/g, "")
+    .replace(/[⚠️]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function SpeakButton({ msgId, text, speakingId, onToggleSpeak }) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
+  const isSpeaking = speakingId === msgId;
+  return (
+    <button
+      type="button"
+      className={isSpeaking ? "speak-btn active" : "speak-btn"}
+      onClick={() => onToggleSpeak(msgId, text)}
+      title={isSpeaking ? "Stop reading" : "Listen to answer"}
+      aria-label={isSpeaking ? "Stop reading answer" : "Listen to answer"}
+    >
+      {isSpeaking ? <StopIcon /> : <SpeakerIcon />}
+      <span>{isSpeaking ? "Stop" : "Listen"}</span>
+    </button>
+  );
+}
+
 function ChevronIcon({ open }) {
   return (
     <svg
@@ -137,7 +204,7 @@ function SourceList({ sources, messageId, expandedIndex, setExpandedIndex }) {
   );
 }
 
-function AssistantMessage({ msg }) {
+function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
   const [expandedIndex, setExpandedIndex] = useState(null);
 
   const handleCiteClick = (num) => {
@@ -152,7 +219,15 @@ function AssistantMessage({ msg }) {
     return (
       <div className="msg-row assistant">
         <div className="msg-card emergency" role="alert">
-          <div className="msg-label emergency-label">Emergency Warning</div>
+          <div className="msg-head">
+            <div className="msg-label emergency-label">Emergency Warning</div>
+            <SpeakButton
+              msgId={msg.id}
+              text={msg.answer}
+              speakingId={speakingId}
+              onToggleSpeak={onToggleSpeak}
+            />
+          </div>
           <div className="message-text">{msg.answer}</div>
           <div className="emergency-actions">
             <a href="tel:108" className="emergency-btn">Call 108 (Ambulance)</a>
@@ -178,8 +253,40 @@ function AssistantMessage({ msg }) {
     return (
       <div className="msg-row assistant">
         <div className="msg-card refused">
-          <div className="msg-label refused-label">Not found in approved documents</div>
+          <div className="msg-head">
+            <div className="msg-label refused-label">Not found in approved documents</div>
+            <SpeakButton
+              msgId={msg.id}
+              text={msg.answer}
+              speakingId={speakingId}
+              onToggleSpeak={onToggleSpeak}
+            />
+          </div>
           <div className="message-text">{msg.answer}</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (msg.mode === "general") {
+    return (
+      <div className="msg-row assistant">
+        <div className="msg-card general">
+          <div className="msg-head">
+            <div className="msg-label general-label">
+              General health info · Not from indexed documents
+            </div>
+            <SpeakButton
+              msgId={msg.id}
+              text={msg.answer}
+              speakingId={speakingId}
+              onToggleSpeak={onToggleSpeak}
+            />
+          </div>
+          <div className="message-text">{msg.answer}</div>
+          <div className="general-note">
+            Please verify with your ASHA worker, ANM, or nearest Primary Health Centre.
+          </div>
         </div>
       </div>
     );
@@ -188,6 +295,19 @@ function AssistantMessage({ msg }) {
   return (
     <div className="msg-row assistant">
       <div className="msg-card">
+        <div className="msg-head">
+          {msg.sources?.length > 0 ? (
+            <div className="msg-label grounded-label">From approved government documents</div>
+          ) : (
+            <span />
+          )}
+          <SpeakButton
+            msgId={msg.id}
+            text={msg.answer}
+            speakingId={speakingId}
+            onToggleSpeak={onToggleSpeak}
+          />
+        </div>
         <AnswerText
           text={msg.answer}
           sourceCount={msg.sources?.length || 0}
@@ -207,13 +327,29 @@ function AssistantMessage({ msg }) {
 export default function App() {
   const [health, setHealth] = useState(null);
   const [healthError, setHealthError] = useState(false);
-  const [showDocs, setShowDocs] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [speechLang, setSpeechLang] = useState("en-IN");
+  const [isListening, setIsListening] = useState(false);
+  const [voiceError, setVoiceError] = useState("");
+  const [speakingId, setSpeakingId] = useState(null);
 
   const endRef = useRef(null);
   const textareaRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const baseInputRef = useRef("");
+
+  const speechSupported =
+    typeof window !== "undefined" &&
+    Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.abort();
+      window.speechSynthesis?.cancel();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -243,9 +379,108 @@ export default function App() {
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   };
 
+  const stopListening = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore if already stopped
+      }
+    }
+    setIsListening(false);
+  };
+
+  const toggleListening = () => {
+    if (!speechSupported) {
+      setVoiceError("Voice input is not supported in this browser. Please use Chrome or Edge.");
+      return;
+    }
+    if (isListening) {
+      stopListening();
+      return;
+    }
+
+    setVoiceError("");
+    window.speechSynthesis?.cancel();
+    setSpeakingId(null);
+
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = new SpeechRecognition();
+    recognition.lang = speechLang;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+
+    baseInputRef.current = input.trim();
+
+    recognition.onstart = () => {
+      setIsListening(true);
+    };
+
+    recognition.onresult = (event) => {
+      let transcript = "";
+      for (let i = 0; i < event.results.length; i += 1) {
+        transcript += event.results[i][0].transcript;
+      }
+      const combined = [baseInputRef.current, transcript.trim()].filter(Boolean).join(" ");
+      setInput(combined);
+      requestAnimationFrame(() => resizeTextarea(textareaRef.current));
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+        setVoiceError("Microphone permission denied. Please allow microphone access in your browser.");
+      } else if (event.error === "no-speech") {
+        setVoiceError("No speech detected. Tap the mic and try speaking clearly.");
+      } else if (event.error === "audio-capture") {
+        setVoiceError("No microphone found. Please connect a microphone.");
+      } else if (event.error !== "aborted") {
+        setVoiceError("Voice input failed. Please try again or type your question.");
+      }
+      setIsListening(false);
+    };
+
+    recognition.onend = () => {
+      setIsListening(false);
+      recognitionRef.current = null;
+      textareaRef.current?.focus();
+    };
+
+    recognitionRef.current = recognition;
+    try {
+      recognition.start();
+    } catch {
+      setVoiceError("Could not start microphone. Please try again.");
+      setIsListening(false);
+    }
+  };
+
+  const toggleSpeak = (msgId, rawText) => {
+    if (!("speechSynthesis" in window)) return;
+    if (speakingId === msgId) {
+      window.speechSynthesis.cancel();
+      setSpeakingId(null);
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const cleaned = cleanTextForSpeech(rawText);
+    if (!cleaned) return;
+
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    utterance.lang = /[\u0900-\u097F]/.test(cleaned) ? "hi-IN" : "en-IN";
+    utterance.rate = 0.95;
+    utterance.onend = () => setSpeakingId((cur) => (cur === msgId ? null : cur));
+    utterance.onerror = () => setSpeakingId((cur) => (cur === msgId ? null : cur));
+    setSpeakingId(msgId);
+    window.speechSynthesis.speak(utterance);
+  };
+
   const askQuestion = async (rawText) => {
     const question = rawText.trim();
     if (!question || loading) return;
+    if (isListening) stopListening();
+    setVoiceError("");
 
     const userMsg = {
       id: `u-${Date.now()}`,
@@ -288,6 +523,7 @@ export default function App() {
           role: "assistant",
           emergency: Boolean(data.emergency),
           refused: Boolean(data.refused),
+          mode: data.mode || (data.sources?.length ? "grounded" : "refused"),
           answer: data.answer,
           sources: data.sources || [],
         },
@@ -321,6 +557,10 @@ export default function App() {
   };
 
   const clearChat = () => {
+    stopListening();
+    window.speechSynthesis?.cancel();
+    setSpeakingId(null);
+    setVoiceError("");
     setMessages([]);
     textareaRef.current?.focus();
   };
@@ -338,15 +578,6 @@ export default function App() {
           </div>
 
           <div className="topbar-actions">
-            {health?.index_loaded && (
-              <button
-                type="button"
-                className={showDocs ? "docs-btn active" : "docs-btn"}
-                onClick={() => setShowDocs((v) => !v)}
-              >
-                {health.documents.length} Docs · {health.chunk_count} chunks
-              </button>
-            )}
             {messages.length > 0 && (
               <button type="button" className="clear-btn" onClick={clearChat}>
                 New chat
@@ -357,33 +588,6 @@ export default function App() {
             </a>
           </div>
         </div>
-
-        {showDocs && health?.documents && (
-          <div className="docs-drawer">
-            <div className="docs-drawer-inner">
-              <div className="docs-drawer-head">
-                <span>Indexed official documents</span>
-                <button type="button" className="docs-close" onClick={() => setShowDocs(false)}>
-                  Close
-                </button>
-              </div>
-              <ul className="docs-list">
-                {health.documents.map((doc) => (
-                  <li key={doc.url} className="doc-item">
-                    <div>
-                      <a href={doc.url} target="_blank" rel="noreferrer" className="doc-link">
-                        {doc.title} ↗
-                      </a>
-                      <div className="doc-meta">
-                        {doc.chunks} passages · Indexed {doc.indexed_on}
-                      </div>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        )}
       </header>
 
       <main className="main">
@@ -413,9 +617,10 @@ export default function App() {
             <section className="welcome">
               <h2 className="welcome-title">Ask a health question in English or Hindi</h2>
               <p className="welcome-desc">
-                Answers are strictly grounded in approved Ministry of Health &amp; Family Welfare
-                (MoHFW) training modules, with clickable page citations. For emergencies, call{" "}
-                <strong>108</strong> or <strong>112</strong> immediately.
+                Answers use approved Ministry of Health &amp; Family Welfare (MoHFW) modules first
+                with page citations, and clearly labeled general health info when a topic isn&apos;t
+                covered by the indexed documents. For emergencies, call <strong>108</strong> or{" "}
+                <strong>112</strong> immediately.
               </p>
 
               <div className="suggestions">
@@ -440,7 +645,12 @@ export default function App() {
                     <div className="user-bubble">{msg.text}</div>
                   </div>
                 ) : (
-                  <AssistantMessage key={msg.id} msg={msg} />
+                  <AssistantMessage
+                    key={msg.id}
+                    msg={msg}
+                    speakingId={speakingId}
+                    onToggleSpeak={toggleSpeak}
+                  />
                 )
               )}
 
@@ -459,7 +669,28 @@ export default function App() {
       </main>
 
       <footer className="composer-bar">
-        <form className="composer-inner" onSubmit={handleSubmit}>
+        {isListening && (
+          <div className="voice-status listening" role="status" aria-live="polite">
+            <span className="pulse-dot" aria-hidden="true" />
+            <span>
+              {speechLang === "hi-IN"
+                ? "सुन रहे हैं... अपना सवाल बोलें"
+                : "Listening... speak your question"}
+            </span>
+            <button type="button" className="voice-stop-link" onClick={stopListening}>
+              Stop
+            </button>
+          </div>
+        )}
+        {!isListening && voiceError && (
+          <div className="voice-status error" role="alert">
+            <span>{voiceError}</span>
+            <button type="button" className="voice-stop-link" onClick={() => setVoiceError("")}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        <form className={isListening ? "composer-inner listening" : "composer-inner"} onSubmit={handleSubmit}>
           <textarea
             ref={textareaRef}
             className="composer-input"
@@ -470,10 +701,43 @@ export default function App() {
               resizeTextarea(e.target);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Ask in English or Hindi / अपना सवाल लिखें"
+            placeholder={
+              speechLang === "hi-IN"
+                ? "बोलें या अपना सवाल लिखें..."
+                : "Ask in English or Hindi / अपना सवाल लिखें"
+            }
             maxLength={2000}
             aria-label="Ask a health question"
           />
+          <button
+            type="button"
+            className="lang-toggle"
+            onClick={() => {
+              if (isListening) stopListening();
+              setSpeechLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"));
+            }}
+            title="Switch voice language between English and Hindi"
+            aria-label={`Voice language: ${speechLang === "hi-IN" ? "Hindi" : "English"}. Click to switch.`}
+          >
+            {speechLang === "hi-IN" ? "हि" : "EN"}
+          </button>
+          <button
+            type="button"
+            className={isListening ? "mic-btn listening" : "mic-btn"}
+            onClick={toggleListening}
+            disabled={loading}
+            title={
+              speechSupported
+                ? isListening
+                  ? "Stop voice input"
+                  : `Speak your question (${speechLang === "hi-IN" ? "Hindi" : "English"})`
+                : "Voice input requires Chrome or Edge"
+            }
+            aria-label={isListening ? "Stop voice input" : "Speak your question"}
+            aria-pressed={isListening}
+          >
+            {isListening ? <StopIcon /> : <MicIcon />}
+          </button>
           <button
             type="submit"
             className="send-btn"

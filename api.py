@@ -84,6 +84,7 @@ class SourceItem(BaseModel):
 class AskResponse(BaseModel):
     emergency: bool
     refused: bool
+    mode: str = "refused"
     answer: str
     sources: list[SourceItem]
 
@@ -113,18 +114,28 @@ def ask(req: AskRequest):
             status_code=503,
             detail=_state["index_error"] or "Search index is not loaded.",
         )
+    allow_general = os.getenv("ALLOW_GENERAL_FALLBACK", "true").lower() in ("1", "true", "yes")
     try:
-        res = answer(question, _state["chunks"], _state["vectors"])
+        res = answer(
+            question,
+            _state["chunks"],
+            _state["vectors"],
+            allow_general=allow_general,
+        )
     except Exception as e:
         raise HTTPException(
             status_code=500,
             detail=f"The answer service failed. Please ask a health worker. ({type(e).__name__})",
         ) from e
 
-    refused = (not res["emergency"]) and (not res["sources"]) and (res["answer"] == REFUSAL)
+    mode = res.get("mode", "refused")
+    refused = mode == "refused" or (
+        (not res["emergency"]) and (not res["sources"]) and (res["answer"] == REFUSAL)
+    )
     return {
         "emergency": bool(res["emergency"]),
         "refused": refused,
+        "mode": mode,
         "answer": res["answer"],
         "sources": [
             {
