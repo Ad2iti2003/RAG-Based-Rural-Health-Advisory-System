@@ -71,3 +71,40 @@ def test_general_fallback_still_blocks_emergency():
     r = answer("chest pain", CHUNKS, VEC, llm=boom, embed=far, min_score=0.5, allow_general=True)
     assert r["emergency"] is True
     assert r["mode"] == "emergency"
+
+
+def test_find_nearby_hospitals_extracts_phone_and_distance():
+    from rag.location import find_nearby_hospitals
+
+    sample_elements = [
+        {
+            "lat": 28.57,
+            "lon": 77.21,
+            "tags": {
+                "amenity": "hospital",
+                "name": "District General Hospital",
+                "phone": "+91 11 2658 8500",
+                "addr:city": "New Delhi",
+            },
+        },
+        {
+            "center": {"lat": 28.59, "lon": 77.22},
+            "tags": {
+                "amenity": "clinic",
+                "name": "Community Clinic",
+                "contact:mobile": "+91 98100 00001",
+            },
+        },
+    ]
+    hospitals = find_nearby_hospitals(
+        28.5672,
+        77.2100,
+        limit=3,
+        radii_m=(5000,),
+        query_fn=lambda lat, lon, r: sample_elements,
+    )
+    assert len(hospitals) == 2
+    assert hospitals[0]["name"] == "District General Hospital"
+    assert hospitals[0]["phone"] == "+91 11 2658 8500"
+    assert hospitals[0]["distance_km"] < hospitals[1]["distance_km"]
+    assert "maps" in hospitals[0]["maps_url"]

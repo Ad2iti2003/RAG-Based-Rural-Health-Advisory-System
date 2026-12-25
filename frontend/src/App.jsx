@@ -204,8 +204,89 @@ function SourceList({ sources, messageId, expandedIndex, setExpandedIndex }) {
   );
 }
 
-function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
+function LocationIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"
+        stroke="currentColor"
+        strokeWidth="2"
+      />
+      <circle cx="12" cy="10" r="2.5" stroke="currentColor" strokeWidth="2" />
+    </svg>
+  );
+}
+
+function PhoneIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function NearbyHospitals({ hospitals }) {
+  if (!hospitals || hospitals.length === 0) return null;
+
+  return (
+    <div className="hospitals">
+      <div className="hospitals-heading">
+        <LocationIcon />
+        <span>Nearby hospitals ({hospitals.length})</span>
+      </div>
+      <div className="hospital-list">
+        {hospitals.map((h, i) => {
+          const telHref = h.phone ? `tel:${h.phone.replace(/[^\d+]/g, "")}` : null;
+          return (
+            <div key={`${h.name}-${i}`} className="hospital-card">
+              <div className="hospital-info">
+                <div className="hospital-name-row">
+                  <span className="hospital-name">{h.name}</span>
+                  <span className="hospital-distance">{h.distance_km} km</span>
+                </div>
+                <div className="hospital-meta">
+                  <span className="hospital-type">{h.type}</span>
+                  {h.address && <span className="hospital-addr">{h.address}</span>}
+                </div>
+              </div>
+              <div className="hospital-actions">
+                {telHref ? (
+                  <a href={telHref} className="hospital-phone-btn">
+                    <PhoneIcon />
+                    <span>{h.phone}</span>
+                  </a>
+                ) : (
+                  <a href="tel:108" className="hospital-phone-btn fallback" title="Phone not listed in map data">
+                    <PhoneIcon />
+                    <span>No phone · 108</span>
+                  </a>
+                )}
+                <a
+                  href={h.maps_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hospital-map-link"
+                >
+                  Directions ↗
+                </a>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessage({ msg, speakingId, onToggleSpeak, fallbackHospitals }) {
   const [expandedIndex, setExpandedIndex] = useState(null);
+  const hospitals =
+    msg.nearbyHospitals?.length > 0 ? msg.nearbyHospitals : fallbackHospitals;
 
   const handleCiteClick = (num) => {
     setExpandedIndex(num);
@@ -233,6 +314,7 @@ function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
             <a href="tel:108" className="emergency-btn">Call 108 (Ambulance)</a>
             <a href="tel:112" className="emergency-btn secondary">Call 112</a>
           </div>
+          <NearbyHospitals hospitals={hospitals} />
         </div>
       </div>
     );
@@ -244,6 +326,7 @@ function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
         <div className="msg-card error" role="alert">
           <div className="msg-label error-label">Service unavailable</div>
           <div className="message-text">{msg.answer}</div>
+          <NearbyHospitals hospitals={hospitals} />
         </div>
       </div>
     );
@@ -263,6 +346,7 @@ function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
             />
           </div>
           <div className="message-text">{msg.answer}</div>
+          <NearbyHospitals hospitals={hospitals} />
         </div>
       </div>
     );
@@ -287,6 +371,7 @@ function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
           <div className="general-note">
             Please verify with your ASHA worker, ANM, or nearest Primary Health Centre.
           </div>
+          <NearbyHospitals hospitals={hospitals} />
         </div>
       </div>
     );
@@ -319,6 +404,7 @@ function AssistantMessage({ msg, speakingId, onToggleSpeak }) {
           expandedIndex={expandedIndex}
           setExpandedIndex={setExpandedIndex}
         />
+        <NearbyHospitals hospitals={hospitals} />
       </div>
     </div>
   );
@@ -334,6 +420,9 @@ export default function App() {
   const [isListening, setIsListening] = useState(false);
   const [voiceError, setVoiceError] = useState("");
   const [speakingId, setSpeakingId] = useState(null);
+  const [coords, setCoords] = useState(null);
+  const [locationStatus, setLocationStatus] = useState("idle");
+  const [nearbyHospitals, setNearbyHospitals] = useState([]);
 
   const endRef = useRef(null);
   const textareaRef = useRef(null);
@@ -367,6 +456,42 @@ export default function App() {
     return () => {
       active = false;
     };
+  }, []);
+
+  const requestLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationStatus("unavailable");
+      return;
+    }
+    setLocationStatus("requesting");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const nextCoords = {
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+        };
+        setCoords(nextCoords);
+        setLocationStatus("granted");
+        fetch(
+          `/api/hospitals?lat=${encodeURIComponent(nextCoords.lat)}&lon=${encodeURIComponent(nextCoords.lon)}&limit=3`
+        )
+          .then((res) => (res.ok ? res.json() : []))
+          .then((list) => {
+            if (Array.isArray(list)) setNearbyHospitals(list);
+          })
+          .catch(() => {
+            // Keep app working even if hospital lookup is temporarily unavailable.
+          });
+      },
+      (err) => {
+        setLocationStatus(err.code === 1 ? "denied" : "unavailable");
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 }
+    );
+  };
+
+  useEffect(() => {
+    requestLocation();
   }, []);
 
   useEffect(() => {
@@ -494,10 +619,15 @@ export default function App() {
     setLoading(true);
 
     try {
+      const payload = { question };
+      if (coords) {
+        payload.lat = coords.lat;
+        payload.lon = coords.lon;
+      }
       const res = await fetch("/api/ask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json().catch(() => ({}));
@@ -526,6 +656,7 @@ export default function App() {
           mode: data.mode || (data.sources?.length ? "grounded" : "refused"),
           answer: data.answer,
           sources: data.sources || [],
+          nearbyHospitals: data.nearby_hospitals || [],
         },
       ]);
     } catch {
@@ -578,6 +709,30 @@ export default function App() {
           </div>
 
           <div className="topbar-actions">
+            {locationStatus === "granted" ? (
+              <button
+                type="button"
+                className="loc-btn active"
+                onClick={requestLocation}
+                title="Refresh nearby hospitals for your current location"
+              >
+                <LocationIcon />
+                <span>Location on</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="loc-btn"
+                onClick={requestLocation}
+                disabled={locationStatus === "requesting"}
+                title="Allow location access to find nearby hospitals"
+              >
+                <LocationIcon />
+                <span>
+                  {locationStatus === "requesting" ? "Locating..." : "Enable location"}
+                </span>
+              </button>
+            )}
             {messages.length > 0 && (
               <button type="button" className="clear-btn" onClick={clearChat}>
                 New chat
@@ -610,6 +765,18 @@ export default function App() {
               <strong>GEMINI_API_KEY not set.</strong> Emergency detection works now, but
               document-grounded answers require a Google AI Studio key in <code>.env</code> and a
               backend restart.
+            </div>
+          )}
+
+          {locationStatus === "denied" && (
+            <div className="notice warning loc-notice">
+              <span>
+                Location access is blocked. Allow location in your browser to see nearby hospitals
+                with phone numbers alongside every answer.
+              </span>
+              <button type="button" className="notice-action" onClick={requestLocation}>
+                Retry
+              </button>
             </div>
           )}
 
@@ -650,6 +817,7 @@ export default function App() {
                     msg={msg}
                     speakingId={speakingId}
                     onToggleSpeak={toggleSpeak}
+                    fallbackHospitals={nearbyHospitals}
                   />
                 )
               )}

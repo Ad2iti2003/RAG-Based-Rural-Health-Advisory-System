@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from rag.config import GEMINI_MODEL, MIN_SCORE, ROOT
+from rag.location import find_nearby_hospitals
 from rag.pipeline import REFUSAL, answer, load_index
 
 _state = {
@@ -69,6 +70,8 @@ app.add_middleware(
 
 class AskRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=2000)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lon: float | None = Field(default=None, ge=-180.0, le=180.0)
 
 
 class SourceItem(BaseModel):
@@ -81,12 +84,24 @@ class SourceItem(BaseModel):
     score: float
 
 
+class HospitalItem(BaseModel):
+    name: str
+    type: str
+    phone: str = ""
+    address: str = ""
+    distance_km: float
+    lat: float
+    lon: float
+    maps_url: str
+
+
 class AskResponse(BaseModel):
     emergency: bool
     refused: bool
     mode: str = "refused"
     answer: str
     sources: list[SourceItem]
+    nearby_hospitals: list[HospitalItem] = []
 
 
 @app.get("/api/health")
@@ -102,6 +117,14 @@ def health():
         "model": GEMINI_MODEL,
         "min_score": MIN_SCORE,
     }
+
+
+@app.get("/api/hospitals", response_model=list[HospitalItem])
+def hospitals(lat: float, lon: float, limit: int = 3):
+    if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+        raise HTTPException(status_code=400, detail="Invalid latitude or longitude.")
+    safe_limit = max(1, min(limit, 5))
+    return find_nearby_hospitals(lat, lon, limit=safe_limit)
 
 
 @app.post("/api/ask", response_model=AskResponse)
@@ -132,6 +155,10 @@ def ask(req: AskRequest):
     refused = mode == "refused" or (
         (not res["emergency"]) and (not res["sources"]) and (res["answer"] == REFUSAL)
     )
+    nearby = []
+    if req.lat is not None and req.lon is not None:
+        nearby = find_nearby_hospitals(req.lat, req.lon, limit=3)
+
     return {
         "emergency": bool(res["emergency"]),
         "refused": refused,
@@ -149,6 +176,7 @@ def ask(req: AskRequest):
             }
             for s in res["sources"]
         ],
+        "nearby_hospitals": nearby,
     }
 
 
