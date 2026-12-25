@@ -1,0 +1,19 @@
+# Only documents listed here, from an allowed domain, are ever indexed.
+# Check each one yourself (opens? latest edition?) before relying on it.
+allowed_domains:
+  - mohfw.gov.in
+  - nhm.gov.in
+
+documents:
+  - id: malaria_asha_2025
+    title: Malaria Training Module for ASHA (2025)
+    url: https://ncvbdc.mohfw.gov.in/Doc/Malaria-Training-Module-ASHA-2025.pdf
+  - id: ncd_asha
+    title: Module for ASHA on Non-Communicable Diseases
+    url: https://aam.mohfw.gov.in/download/document/263f3ca26df87dc44b7687c1b9cf0c15.pdf
+  - id: asha_module_6
+    title: ASHA Module 6 - Maternal and Newborn Health
+    url: https://hbnc-hbyc.mohfw.gov.in/assets/document/ASHA_Training_Module_6.pdf
+  - id: asha_module_7
+    title: ASHA Module 7 - Child Health and Nutrition
+    url: https://hbnc-hbyc.mohfw.gov.in/assets/document/ASHA_Training_Module_7.pdf

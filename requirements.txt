@@ -1,0 +1,9 @@
+streamlit
+google-genai
+sentence-transformers
+pypdf
+numpy
+requests
+pyyaml
+python-dotenv
+pytest
