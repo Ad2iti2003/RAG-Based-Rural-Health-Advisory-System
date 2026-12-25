@@ -14,7 +14,8 @@ Answers health questions only from selected Government of India documents, with 
     cp .env.example .env                                   # add your Google AI Studio key
     python -m rag.ingest
     python evaluate.py                                     # pick MIN_SCORE
-    streamlit run app.py
+    python -m uvicorn api:app --reload --port 8000         # backend API
+    cd frontend && npm install && npm run dev              # React frontend (http://localhost:5173)
     python -m pytest
 
 ## Updating documents
