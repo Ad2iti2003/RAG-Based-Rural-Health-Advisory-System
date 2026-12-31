@@ -30,3 +30,6 @@ a file hash and the indexing date. New editions published at a NEW link must be 
 - Some modules are old; check for newer editions.
 - Scanned pages and tables may extract badly; Hindi PDFs with legacy fonts may be unreadable.
 - A student project, not a medical device. Needs expert review before real use.
+
+
+live demo - https://rural-health-advisory.vercel.app/
